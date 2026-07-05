@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Cairn — Capture</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link href="https://fonts.googleapis.com/css2?family=Spectral:ital,wght@1,300;0,400;0,500&family=EB+Garamond:wght@400;500&family=Archivo+Narrow:wght@500;600&display=swap" rel="stylesheet" />
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --paper: #FCEFD4;
+    --paper-dark: #EDD9A3;
+    --ink: #1A1712;
+    --olive: #4B4C08;
+    --mid: #6B6352;
+    --faint: #9E9282;
+    --line: rgba(26,23,18,0.12);
+    --pill: 999px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font-family: "EB Garamond", Georgia, serif;
+    font-size: 17px; line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  body::before {
+    content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    opacity: 0.05; mix-blend-mode: multiply;
+  }
+
+  .label { font-family: "Archivo Narrow", sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: 0.15em; font-size: 11px; color: var(--mid); }
+
+  /* App shell: two panes on desktop */
+  #app { position: relative; z-index: 1; display: grid; grid-template-columns: 480px 1fr; min-height: 100vh; }
+  .pane-left { padding: 34px 40px 48px; overflow-y: auto; display: flex; flex-direction: column; }
+  .inner { width: 100%; max-width: 440px; margin: 0 auto; flex: 1; display: flex; flex-direction: column; }
+
+  /* Brand header */
+  .brandbar { display: flex; align-items: center; gap: 11px; padding-bottom: 20px; border-bottom: 1px solid var(--line); margin-bottom: 26px; }
+  .mark { width: 32px; height: 32px; flex: 0 0 auto; }
+  .mark path { stroke: var(--olive); }
+  .wordmark { font-family: "Spectral", serif; font-style: italic; font-weight: 300; font-size: 27px; letter-spacing: 0.4px; line-height: 1; }
+  .tagline { font-family: "Archivo Narrow", sans-serif; font-weight: 500; text-transform: uppercase; letter-spacing: 0.16em; font-size: 9.5px; color: var(--faint); margin-top: 4px; }
+
+  h1.display { font-family: "Spectral", serif; font-style: italic; font-weight: 300; font-size: 33px; line-height: 1.1; letter-spacing: 0.2px; margin-bottom: 9px; }
+  .sub { color: var(--mid); font-size: 17px; max-width: 32ch; }
+
+  /* Steps */
+  .step { display: none; animation: fade .4s ease both; }
+  .step.active { display: flex; flex-direction: column; }
+  @keyframes fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+  .grow { flex: 1; }
+
+  /* Pills */
+  .pill { display: inline-flex; align-items: center; justify-content: center; gap: 8px; font-family: "Archivo Narrow", sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; font-size: 13px; border-radius: var(--pill); cursor: pointer; border: 1px solid var(--ink); padding: 14px 24px; background: var(--ink); color: var(--paper); transition: transform .12s ease, opacity .2s ease; }
+  .pill:active { transform: scale(0.98); }
+  .pill.ghost { background: transparent; color: var(--ink); }
+  .pill.olive { background: var(--olive); border-color: var(--olive); color: var(--paper); }
+  .pill.wide { width: 100%; }
+  .row { display: flex; gap: 10px; margin-top: 18px; }
+
+  /* Viewfinder */
+  .capture-frame { margin-top: 24px; border-radius: 22px; overflow: hidden; border: 1px solid var(--line); background: #14110d; }
+  .viewfinder { position: relative; height: 340px; background: #14110d; display: flex; align-items: center; justify-content: center; cursor: pointer; text-align: center; }
+  .viewfinder.drag { outline: 2px dashed rgba(252,239,212,0.5); outline-offset: -12px; }
+  .corner { position: absolute; width: 16px; height: 16px; border: 2px solid var(--paper); pointer-events: none; }
+  .corner.tl { top: 22px; left: 22px; border-right: 0; border-bottom: 0; }
+  .corner.tr { top: 22px; right: 22px; border-left: 0; border-bottom: 0; }
+  .corner.bl { bottom: 22px; left: 22px; border-right: 0; border-top: 0; }
+  .corner.br { bottom: 22px; right: 22px; border-left: 0; border-top: 0; }
+  .vf-hint { z-index: 2; max-width: 24ch; padding: 0 24px; color: rgba(252,239,212,0.85); }
+  .vf-hint .label { display: block; margin-bottom: 8px; color: rgba(252,239,212,0.55); }
+  .shutter-row { display: flex; align-items: center; justify-content: space-between; padding: 16px 22px; background: #14110d; }
+  .shutter { width: 60px; height: 60px; border-radius: 50%; background: var(--paper); border: 4px solid #14110d; box-shadow: 0 0 0 2px var(--paper); cursor: pointer; transition: transform .1s ease; }
+  .shutter:active { transform: scale(0.92); }
+  .mini { font-family: "Archivo Narrow", sans-serif; text-transform: uppercase; letter-spacing: 0.1em; font-size: 11px; color: rgba(252,239,212,0.7); background: transparent; border: 0; cursor: pointer; width: 74px; text-align: center; }
+  .mini:first-child { text-align: left; } .mini:last-child { text-align: right; }
+
+  /* Reading */
+  .proc-photo { position: relative; margin-top: 22px; border-radius: 18px; overflow: hidden; height: 300px; background: #14110d; border: 1px solid var(--line); }
+  .proc-photo img { width: 100%; height: 100%; object-fit: cover; }
+  .scanline { position: absolute; left: 0; right: 0; height: 2px; background: linear-gradient(90deg, transparent, rgba(237,217,163,0.95), transparent); box-shadow: 0 0 20px 5px rgba(237,217,163,0.4); animation: scan 1.8s ease-in-out infinite; }
+  @keyframes scan { 0%{top:3%} 50%{top:95%} 100%{top:3%} }
+  .reading-lines { margin-top: 24px; display: flex; flex-direction: column; gap: 13px; }
+  .rline { display: flex; align-items: center; gap: 12px; opacity: 0.35; transition: opacity .4s ease; }
+  .rline.on { opacity: 1; }
+  .rdot { width: 6px; height: 6px; border-radius: 50%; background: var(--olive); flex: 0 0 auto; }
+  .rline .label { color: var(--ink); }
+
+  /* Story form */
+  .story-hint { margin-top: 20px; color: var(--mid); font-size: 15px; }
+  .field { margin-top: 18px; }
+  .field > .label { display: block; margin-bottom: 6px; }
+  .field input, .field textarea {
+    width: 100%; background: var(--paper-dark); border: 1px solid var(--line); border-radius: 12px;
+    padding: 12px 14px; font-family: "EB Garamond", serif; font-size: 17px; color: var(--ink);
+    resize: none; transition: border-color .15s ease;
+  }
+  .field input.title-input { font-family: "Spectral", serif; font-style: italic; font-weight: 300; font-size: 25px; padding: 10px 14px; }
+  .field input:focus, .field textarea:focus { outline: none; border-color: var(--olive); }
+  .field textarea { min-height: 84px; line-height: 1.4; }
+  .tags { display: flex; flex-wrap: wrap; gap: 7px; margin-top: 14px; }
+  .tag { font-family: "Archivo Narrow", sans-serif; text-transform: lowercase; letter-spacing: 0.02em; font-size: 12px; padding: 4px 11px; border-radius: var(--pill); background: rgba(26,23,18,0.06); color: var(--ink); }
+
+  /* Posted card */
+  .posted-card { margin-top: 22px; background: var(--paper-dark); border: 1px solid var(--line); border-radius: 18px; padding: 22px; }
+  .posted-card h2 { font-family: "Spectral", serif; font-style: italic; font-weight: 300; font-size: 26px; line-height: 1.14; margin-bottom: 10px; }
+  .meta { display: grid; grid-template-columns: auto 1fr; gap: 7px 14px; align-items: baseline; margin-top: 6px; }
+  .meta .k { font-family: "Archivo Narrow", sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: 0.1em; font-size: 10px; color: var(--faint); padding-top: 3px; }
+  .meta .v { font-size: 16px; }
+  .quote { margin-top: 16px; padding-left: 14px; border-left: 2px solid var(--olive); color: var(--ink); font-style: italic; font-family: "Spectral", serif; font-weight: 400; }
+  .divider { height: 1px; background: var(--line); margin: 16px 0; }
+
+  .err { margin-top: 22px; background: var(--paper-dark); border: 1px solid var(--line); border-radius: 16px; padding: 18px 20px; color: var(--mid); }
+  .err strong { color: var(--ink); font-weight: 500; }
+
+  /* Map pane */
+  .pane-map { position: relative; background: var(--paper-dark); }
+  #map { position: absolute; inset: 0; }
+  .leaflet-container { background: var(--paper-dark); font-family: "EB Garamond", serif; }
+  .leaflet-tile-pane { filter: sepia(0.3) saturate(0.82) brightness(1.04) contrast(0.95); }
+  .leaflet-control-attribution { font-family: "Archivo Narrow", sans-serif; font-size: 9px; background: rgba(252,239,212,0.75) !important; }
+  .leaflet-popup-content-wrapper { background: var(--paper); border-radius: 12px; box-shadow: 0 6px 24px rgba(26,23,18,0.22); }
+  .leaflet-popup-tip { background: var(--paper); }
+  .leaflet-popup-content { margin: 12px 14px; }
+  .map-pin { animation: drop .55s cubic-bezier(.2,1.3,.4,1) both; filter: drop-shadow(0 4px 6px rgba(26,23,18,0.3)); }
+  @keyframes drop { 0%{ transform: translateY(-42px); opacity: 0; } 100%{ transform: none; opacity: 1; } }
+
+  .map-overlay { position: absolute; z-index: 500; pointer-events: none; }
+  .coord-readout { left: 20px; bottom: 20px; background: rgba(26,23,18,0.86); color: var(--paper); padding: 9px 14px; border-radius: var(--pill); font-family: "Archivo Narrow", sans-serif; font-weight: 500; letter-spacing: 0.08em; font-size: 12px; }
+  .map-eyebrow { left: 20px; top: 20px; background: rgba(252,239,212,0.9); color: var(--mid); padding: 7px 13px; border-radius: var(--pill); font-family: "Archivo Narrow", sans-serif; font-weight: 600; text-transform: uppercase; letter-spacing: 0.14em; font-size: 10px; border: 1px solid var(--line); }
+
+  :focus-visible { outline: 2px solid var(--olive); outline-offset: 2px; }
+
+  @media (max-width: 900px) {
+    #app { grid-template-columns: 1fr; }
+    .pane-left { padding: 26px 22px 40px; }
+    .pane-map { display: none; height: 58vh; order: 2; }
+    #app.show-map .pane-map { display: block; }
+    #map { position: absolute; }
+    h1.display { font-size: 30px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .scanline, .map-pin, .step { animation: none !important; }
+  }
+</style>
+</head>
+<body>
+<div id="app">
+  <!-- LEFT: brand + flow -->
+  <div class="pane-left">
+    <div class="inner">
+      <div class="brandbar">
+        <div class="wordmark">Cairn</div>
+      </div>
+
+      <!-- CAPTURE -->
+      <section class="step active" id="step-capture">
+        <h1 class="display">See something out in the wild</h1>
+        <p class="sub">Capture a poster or flyer. Cairn reads it, then you place it on the map.</p>
+        <div class="capture-frame">
+          <div class="viewfinder" id="viewfinder">
+            <span class="corner tl"></span><span class="corner tr"></span>
+            <span class="corner bl"></span><span class="corner br"></span>
+            <div class="vf-hint"><span class="label">Point at a poster</span>Tap the shutter, drop an image, or choose a photo</div>
+          </div>
+          <div class="shutter-row">
+            <button class="mini" id="pick">Choose</button>
+            <div class="shutter" id="shutter" title="Capture" tabindex="0" role="button" aria-label="Capture"></div>
+            <button class="mini" id="pick2">Library</button>
+          </div>
+        </div>
+        <input type="file" id="file" accept="image/*" capture="environment" style="display:none" />
+      </section>
+
+      <!-- READING -->
+      <section class="step" id="step-reading">
+        <h1 class="display">Reading the poster</h1>
+        <div class="proc-photo"><img id="proc-img" alt="captured poster" /><div class="scanline"></div></div>
+        <div class="reading-lines" id="reading-lines">
+          <div class="rline" data-i="0"><span class="rdot"></span><span class="label">Finding the event</span></div>
+          <div class="rline" data-i="1"><span class="rdot"></span><span class="label">Reading date and time</span></div>
+          <div class="rline" data-i="2"><span class="rdot"></span><span class="label">Locating the venue</span></div>
+          <div class="rline" data-i="3"><span class="rdot"></span><span class="label">Placing it on the map</span></div>
+        </div>
+        <div id="reading-err"></div>
+      </section>
+
+      <!-- SHARE A STORY -->
+      <section class="step" id="step-story">
+        <span class="label">Share a story</span>
+        <h1 class="display" style="margin-top:8px">What did you find</h1>
+        <p class="story-hint">We read this from your capture. Fix anything that is off, drag the pin to place it, then post.</p>
+
+        <div class="field">
+          <span class="label">Event</span>
+          <input class="title-input" id="f-title" placeholder="Event name" />
+        </div>
+        <div class="field">
+          <span class="label">When</span>
+          <input id="f-when" placeholder="Date and time" />
+        </div>
+        <div class="field">
+          <span class="label">Where</span>
+          <input id="f-where" placeholder="Venue or address" />
+        </div>
+        <div class="tags" id="f-tags"></div>
+        <div class="field">
+          <span class="label">Your story</span>
+          <textarea id="f-story" placeholder="Why does this place matter. Add a line for the community."></textarea>
+        </div>
+
+        <div class="row">
+          <button class="pill olive grow" id="post">Post to map</button>
+          <button class="pill ghost" id="retake">Retake</button>
+        </div>
+      </section>
+
+      <!-- POSTED -->
+      <section class="step" id="step-posted">
+        <span class="label">Marked on the map</span>
+        <div class="posted-card" id="posted-card"></div>
+        <div class="row">
+          <button class="pill wide" id="again">Share another</button>
+        </div>
+      </section>
+    </div>
+  </div>
+
+  <!-- RIGHT: map -->
+  <div class="pane-map">
+    <div id="map"></div>
+    <div class="map-overlay map-eyebrow" id="map-eyebrow">Mission District, San Francisco</div>
+    <div class="map-overlay coord-readout" id="coord">37.7599 N / 122.4148 W</div>
+  </div>
+</div>
+
+<script>
+const MISSION = { lat: 37.7599, lng: -122.4148 };
+const $ = (id) => document.getElementById(id);
+let map = null, activeMarker = null, current = { lat: MISSION.lat, lng: MISSION.lng, ev: null, dataUrl: null };
+
+function pinSvg(scale){
+  return `<div class="map-pin"><svg width="${34*(scale||1)}" height="${41*(scale||1)}" viewBox="0 0 34 41">
+    <path d="M17 40 C17 40 3 24 3 15 A14 14 0 0 1 31 15 C31 24 17 40 17 40 Z" fill="#4B4C08"/>
+    <circle cx="17" cy="16" r="4.6" fill="#FCEFD4"/>
+  </svg></div>`;
+}
+const mapIcon = (scale) => L.divIcon({ className:'', html: pinSvg(scale), iconSize:[34*(scale||1),41*(scale||1)], iconAnchor:[17*(scale||1),40*(scale||1)] });
+
+function fmt(lat, lng){
+  const ns = lat >= 0 ? 'N' : 'S', ew = lng >= 0 ? 'E' : 'W';
+  return `${Math.abs(lat).toFixed(4)} ${ns} / ${Math.abs(lng).toFixed(4)} ${ew}`;
+}
+function setCoord(lat, lng){ $('coord').textContent = fmt(lat, lng); }
+
+function ensureMap(){
+  if (map) { map.invalidateSize(); return; }
+  map = L.map('map', { zoomControl: false, attributionControl: true }).setView([MISSION.lat, MISSION.lng], 15);
+  L.control.zoom({ position: 'bottomright' }).addTo(map);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {
+    attribution: '&copy; OpenStreetMap, &copy; CARTO', maxZoom: 20
+  }).addTo(map);
+  map.on('move', () => { const c = map.getCenter(); });
+}
+
+function setStep(name){
+  document.querySelectorAll('.step').forEach(s => s.classList.remove('active'));
+  $('step-' + name).classList.add('active');
+  const showMap = (name === 'story' || name === 'posted');
+  $('app').classList.toggle('show-map', showMap);
+  if (showMap) { ensureMap(); setTimeout(() => map && map.invalidateSize(), 60); }
+}
+
+// Desktop: map visible from the start
+window.addEventListener('load', () => { if (window.innerWidth > 900) ensureMap(); });
+
+// ---- Capture ----
+$('file').addEventListener('change', e => { const f = e.target.files && e.target.files[0]; if (f) handleFile(f); });
+['viewfinder','shutter','pick','pick2'].forEach(id => $(id).addEventListener('click', () => $('file').click()));
+$('shutter').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') $('file').click(); });
+
+const vf = $('viewfinder');
+vf.addEventListener('dragover', e => { e.preventDefault(); vf.classList.add('drag'); });
+vf.addEventListener('dragleave', () => vf.classList.remove('drag'));
+vf.addEventListener('drop', e => {
+  e.preventDefault(); vf.classList.remove('drag');
+  const f = e.dataTransfer.files && e.dataTransfer.files[0];
+  if (f && f.type.startsWith('image/')) handleFile(f);
+});
+
+$('retake').addEventListener('click', () => { $('file').value=''; setStep('capture'); });
+$('again').addEventListener('click', () => { $('file').value=''; setStep('capture'); });
+
+function handleFile(file){
+  const reader = new FileReader();
+  reader.onload = () => {
+    const dataUrl = reader.result;
+    current.dataUrl = dataUrl;
+    $('proc-img').src = dataUrl;
+    $('reading-err').innerHTML = '';
+    document.querySelectorAll('.rline').forEach(l => l.classList.remove('on'));
+    setStep('reading');
+    animateReading();
+    extract(String(dataUrl).split(',')[1], file.type || 'image/jpeg');
+  };
+  reader.readAsDataURL(file);
+}
+
+function animateReading(){
+  document.querySelectorAll('.rline').forEach((l, i) => setTimeout(() => l.classList.add('on'), 380 * (i + 1)));
+}
+
+// ---- Vision read via the Anthropic API ----
+async function extract(base64, mediaType){
+  const instruction = `Read this image of a poster, flyer, or street sign. If it advertises an event, extract the details.
+Respond with ONLY a single JSON object, no markdown, no code fences, no commentary. Use exactly these keys:
+{"is_event":boolean,"title":string|null,"date":string|null,"time":string|null,"venue":string|null,"address":string|null,"city":string|null,"neighborhood":string|null,"description":string|null,"tags":[string],"price":string|null,"lat":number|null,"lng":number|null}
+Rules: keep description under 16 words. For lat and lng, if the poster names a specific address or a well known venue, give your best estimate of its real coordinates. If only a city or neighborhood is given, estimate a central point there. If nothing locational is present, assume San Francisco Mission District (37.7599, -122.4148).`;
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: 'claude-sonnet-4-6', max_tokens: 1000,
+        system: 'You extract structured event data from images of posters and flyers. You reply with a single valid JSON object and nothing else.',
+        messages: [{ role: 'user', content: [
+          { type: 'image', source: { type: 'base64', media_type: mediaType, data: base64 } },
+          { type: 'text', text: instruction }
+        ]}]
+      })
+    });
+    const data = await res.json();
+    const text = (data.content || []).filter(b => b.type === 'text').map(b => b.text).join('\n');
+    const parsed = JSON.parse(text.replace(/```json/gi,'').replace(/```/g,'').trim());
+    // let the read animation breathe
+    setTimeout(() => onRead(parsed), 1500);
+  } catch (err) {
+    console.error(err);
+    setTimeout(() => showReadError(false), 900);
+  }
+}
+
+function showReadError(notEvent){
+  $('reading-err').innerHTML = `<div class="err"><strong>${notEvent ? 'No event on this one.' : 'Could not read that clearly.'}</strong><br/>${
+    notEvent ? 'Try a poster or flyer that lists a date, time, and place.' : 'Try again with more of the poster in frame, or better light.'}</div>
+    <div class="row"><button class="pill ghost" onclick="setStep('capture')">Retake</button></div>`;
+}
+
+function onRead(ev){
+  if (!ev || ev.is_event === false){ showReadError(true); return; }
+  current.ev = ev;
+  current.lat = (typeof ev.lat === 'number' && isFinite(ev.lat)) ? ev.lat : MISSION.lat;
+  current.lng = (typeof ev.lng === 'number' && isFinite(ev.lng)) ? ev.lng : MISSION.lng;
+
+  $('f-title').value = ev.title || '';
+  const when = [ev.date, ev.time].filter(Boolean).join(', ');
+  $('f-when').value = when;
+  const where = [ev.venue, ev.address, ev.neighborhood, ev.city].filter(Boolean).join(', ');
+  $('f-where').value = where;
+  $('f-story').value = '';
+  const tags = Array.isArray(ev.tags) ? ev.tags.slice(0,6) : [];
+  $('f-tags').innerHTML = tags.map(t => `<span class="tag">${esc(t)}</span>`).join('');
+
+  setStep('story');
+  placePreview(current.lat, current.lng);
+}
+
+function placePreview(lat, lng){
+  ensureMap();
+  if (activeMarker) map.removeLayer(activeMarker);
+  activeMarker = L.marker([lat, lng], { icon: mapIcon(1), draggable: true, opacity: 0.9 }).addTo(map);
+  activeMarker.on('drag', e => { const p = e.target.getLatLng(); current.lat = p.lat; current.lng = p.lng; setCoord(p.lat, p.lng); });
+  map.flyTo([lat, lng], 16, { duration: 0.9 });
+  setCoord(lat, lng);
+  $('map-eyebrow').textContent = 'Drag the pin to place it exactly';
+}
+
+// ---- Post ----
+$('post').addEventListener('click', () => {
+  const title = $('f-title').value.trim() || 'Untitled event';
+  const when = $('f-when').value.trim();
+  const where = $('f-where').value.trim();
+  const story = $('f-story').value.trim();
+
+  if (activeMarker){
+    activeMarker.dragging.disable();
+    activeMarker.setOpacity(1);
+    activeMarker.bindPopup(`<strong style="font-family:'Spectral',serif;font-style:italic;font-weight:300;font-size:16px">${esc(title)}</strong>${where ? `<br/><span style="font-family:'Archivo Narrow',sans-serif;text-transform:uppercase;letter-spacing:.08em;font-size:10px;color:#6B6352">${esc(where)}</span>` : ''}`).openPopup();
+    activeMarker = null; // persists on the map
+  }
+  $('map-eyebrow').textContent = 'Marked by the community';
+
+  $('posted-card').innerHTML = `
+    <h2>${esc(title)}</h2>
+    <div class="meta">
+      ${when ? `<div class="k">When</div><div class="v">${esc(when)}</div>` : ''}
+      ${where ? `<div class="k">Where</div><div class="v">${esc(where)}</div>` : ''}
+    </div>
+    ${story ? `<div class="quote">${esc(story)}</div>` : ''}
+    <div class="divider"></div>
+    <span class="label">Now visible to anyone browsing this block</span>`;
+  setStep('posted');
+});
+
+function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+window.setStep = setStep;
+</script>
+</body>
+</html>
